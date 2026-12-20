@@ -32,6 +32,9 @@ jobs:
           mkdir -p android/app/src/main/assets
           cp index.html android/app/src/main/assets/index.html
 
+      - name: Ler versão do index.html
+        run: echo "APP_VERSION=$(grep -oP 'id="ver">\K[^<]+' index.html)" >> "$GITHUB_ENV"
+
       - name: Compilar
         run: gradle -p android assembleDebug --no-daemon
 
@@ -46,7 +49,7 @@ jobs:
       - name: Publicar release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.${{ github.run_number }}
-          name: Afinador v1.${{ github.run_number }}
+          tag_name: v${{ env.APP_VERSION }}
+          name: Afinador v${{ env.APP_VERSION }}
           files: Afinador.apk
           make_latest: true
