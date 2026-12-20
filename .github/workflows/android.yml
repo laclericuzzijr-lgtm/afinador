@@ -39,17 +39,17 @@ jobs:
         run: gradle -p android assembleDebug --no-daemon
 
       - name: Preparar arquivo
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Afinador.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "Afinador_LACJr_V${APP_VERSION}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Afinador-apk
-          path: Afinador.apk
+          path: Afinador_LACJr_V*.apk
 
       - name: Publicar release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.APP_VERSION }}
           name: Afinador v${{ env.APP_VERSION }}
-          files: Afinador.apk
+          files: Afinador_LACJr_V*.apk
           make_latest: true
