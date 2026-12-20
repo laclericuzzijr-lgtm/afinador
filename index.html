@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101418">
+<title>Afinador</title>
+<style>
+:root{color-scheme:dark;--bg:#101418;--card:#1a2027;--ink:#eef2f5;--mute:#8a96a3;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5d5d;--line:#2a323b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;-webkit-tap-highlight-color:transparent;user-select:none}
+main{width:100%;max-width:520px;padding:16px;display:flex;flex-direction:column;gap:14px;flex:1}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:20px;margin:0;font-weight:700}
+select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 12px}
+button:focus-visible,select:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+#gauge{width:100%;display:block}
+.readout{text-align:center;margin-top:-8px}
+#note{font-size:88px;font-weight:800;line-height:1;transition:color .15s}
+#note sub{font-size:32px;font-weight:600;color:var(--mute);vertical-align:baseline;margin-left:2px}
+#solfa{color:var(--mute);font-size:16px;min-height:22px}
+#hint{font-size:20px;font-weight:700;min-height:28px;margin-top:6px}
+#hz{color:var(--mute);font-variant-numeric:tabular-nums;font-size:14px}
+.strings{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.strings button{padding:6px 0;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-weight:700;font-size:20px}
+.strings button small{font-size:11px;font-weight:500;color:var(--mute)}
+.strings button.near{border-color:var(--warn)}
+.strings button.tuned{border-color:var(--ok);color:var(--ok)}
+.strings button.lock{background:#24313d;border-color:#5aa9ff}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.quick button{font-weight:700;min-height:52px}
+.quick button.sel{background:#24313d;border-color:#5aa9ff;color:#fff}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.cal{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:14px}
+.cal button{width:44px;padding:0}
+#a4{color:var(--ink);font-variant-numeric:tabular-nums;min-width:62px;text-align:center}
+#start{background:var(--ok);color:#06210f;border:0;font-weight:800;font-size:18px;min-height:56px}
+#start.on{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+#msg{color:var(--mute);font-size:14px;text-align:center;min-height:20px}
+#level{height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+#level i{display:block;height:100%;width:0;background:var(--mute);transition:width .08s}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Afinador</h1>
+    <select id="tuning" aria-label="Afinação"></select>
+  </header>
+
+  <svg id="gauge" viewBox="0 0 300 170" aria-hidden="true">
+    <g id="ticks"></g>
+    <rect x="142" y="18" width="16" height="6" rx="3" fill="#3ddc84" id="center"/>
+    <line id="needle" x1="150" y1="160" x2="150" y2="30" stroke="#eef2f5" stroke-width="4" stroke-linecap="round" style="transform-origin:150px 160px;transition:transform .08s linear"/>
+    <circle cx="150" cy="160" r="8" fill="#eef2f5"/>
+    <text x="22" y="166" fill="#8a96a3" font-size="12">-50</text>
+    <text x="260" y="166" fill="#8a96a3" font-size="12">+50</text>
+  </svg>
+
+  <div class="readout">
+    <div id="note">–</div>
+    <div id="solfa">&nbsp;</div>
+    <div id="hint">&nbsp;</div>
+    <div id="hz">&nbsp;</div>
+  </div>
+  <div id="level"><i></i></div>
+
+  <div class="quick">
+    <button data-t="0">Padrão</button>
+    <button data-t="2">Afinação Guns (Eb)</button>
+  </div>
+
+  <div class="strings" id="strings"></div>
+
+  <div class="row">
+    <div class="cal">Lá =
+      <button id="a4m" aria-label="Diminuir referência">−</button>
+      <span id="a4">440 Hz</span>
+      <button id="a4p" aria-label="Aumentar referência">+</button>
+    </div>
+    <button id="ref">▶ Tocar nota</button>
+  </div>
+
+  <button id="start">Ativar microfone</button>
+  <div id="msg">Toque uma corda solta. Toque numa corda acima para travar nela.</div>
+</main>
+
+<script>
+{
+const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const SOLFA=['Dó','Dó#','Ré','Ré#','Mi','Fá','Fá#','Sol','Sol#','Lá','Lá#','Si'];
+const TUNINGS=[
+  ['Padrão (E A D G B E)',[40,45,50,55,59,64]],
+  ['Drop D (D A D G B E)',[38,45,50,55,59,64]],
+  ['Meio tom abaixo (Eb) · Guns',[39,44,49,54,58,63]],
+  ['Um tom abaixo (D)',[38,43,48,53,57,62]],
+  ['Open G (D G D G B D)',[38,43,50,55,59,62]],
+  ['Open D (D A D F# A D)',[38,45,50,54,57,62]],
+  ['DADGAD',[38,45,50,55,57,62]],
+  ['Cromático',null]
+];
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('afin.'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('afin.'+k,JSON.stringify(v))}catch{}}};
+
+let a4=store.get('a4',440), tIdx=store.get('tuning',0), lock=-1;
+let ctx=null, analyser=null, stream=null, buf=null, running=false, timer=0;
+let hist=[], smoothCents=null, lastHeard=0;
+
+// gauge ticks
+const ticks=$('ticks');let t='';
+for(let c=-50;c<=50;c+=5){
+  const a=(c/50)*60*Math.PI/180, big=c%10===0, r1=128, r2=big?112:120;
+  const x1=150+r1*Math.sin(a), y1=160-r1*Math.cos(a), x2=150+r2*Math.sin(a), y2=160-r2*Math.cos(a);
+  t+=`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${Math.abs(c)<=5?'#3ddc84':'#4a5561'}" stroke-width="${big?3:2}" stroke-linecap="round"/>`;
+}
+ticks.innerHTML=t;
+
+// tuning select
+$('tuning').innerHTML=TUNINGS.map((x,i)=>`<option value="${i}">${x[0]}</option>`).join('');
+$('tuning').value=tIdx;
+function setTuning(i){tIdx=i;$('tuning').value=i;store.set('tuning',i);lock=-1;smoothCents=null;drawStrings();
+  document.querySelectorAll('.quick button').forEach(b=>b.classList.toggle('sel',+b.dataset.t===i))}
+$('tuning').onchange=e=>setTuning(+e.target.value);
+document.querySelectorAll('.quick button').forEach(b=>b.onclick=()=>setTuning(+b.dataset.t));
+document.querySelectorAll('.quick button').forEach(b=>b.classList.toggle('sel',+b.dataset.t===tIdx));
+
+const midiToHz=m=>a4*Math.pow(2,(m-69)/12);
+const hzToMidi=f=>69+12*Math.log2(f/a4);
+const nm=m=>NAMES[((m%12)+12)%12];
+
+function drawStrings(){
+  const tun=TUNINGS[tIdx][1];
+  const el=$('strings');
+  if(!tun){el.innerHTML='';el.style.display='none';return}
+  el.style.display='';
+  el.innerHTML=tun.map((m,i)=>`<button data-i="${i}" class="${lock===i?'lock':''}">${nm(m)}<small>${6-i}ª · ${Math.floor(m/12)-1}</small></button>`).join('');
+  el.querySelectorAll('button').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;lock=lock===i?-1:i;drawStrings()});
+}
+drawStrings();
+
+function setA4(v){a4=Math.max(415,Math.min(466,v));$('a4').textContent=a4+' Hz';store.set('a4',a4)}
+setA4(a4);
+$('a4m').onclick=()=>setA4(a4-1);
+$('a4p').onclick=()=>setA4(a4+1);
+
+// reference tone
+$('ref').onclick=()=>{
+  const tun=TUNINGS[tIdx][1];
+  let m;
+  if(tun) m=tun[lock>=0?lock:0];
+  else m=69;
+  if(!ctx) ctx=new (window.AudioContext||window.webkitAudioContext)();
+  ctx.resume();
+  const o=ctx.createOscillator(), g=ctx.createGain(), now=ctx.currentTime;
+  o.type='triangle';o.frequency.value=midiToHz(m);
+  g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(.3,now+.02);g.gain.exponentialRampToValueAtTime(.001,now+2);
+  o.connect(g).connect(ctx.destination);o.start(now);o.stop(now+2.1);
+  $('msg').textContent=`Tocando ${nm(m)}${Math.floor(m/12)-1} (${midiToHz(m).toFixed(1)} Hz)`;
+};
+
+// McLeod pitch method (NSDF)
+function detect(x,sr){
+  const N=x.length;
+  let rms=0;for(let i=0;i<N;i++)rms+=x[i]*x[i];rms=Math.sqrt(rms/N);
+  $('level').firstChild.style.width=Math.min(100,rms*400)+'%';
+  if(rms<0.008) return 0;
+  const maxTau=Math.min(N-1,Math.floor(sr/55)), minTau=Math.floor(sr/1400);
+  const nsdf=new Float32Array(maxTau+1);
+  for(let tau=0;tau<=maxTau;tau++){
+    let ac=0,m=0;
+    for(let j=0,L=N-tau;j<L;j++){const a=x[j],b=x[j+tau];ac+=a*b;m+=a*a+b*b}
+    nsdf[tau]=m>0?2*ac/m:0;
+  }
+  // key maxima between positive zero crossings
+  const peaks=[];let tau=1;
+  while(tau<maxTau&&nsdf[tau]>0)tau++;
+  while(tau<maxTau&&nsdf[tau]<=0)tau++;
+  let best=-1,bv=-1;
+  for(;tau<maxTau;tau++){
+    if(nsdf[tau]>0){
+      if(nsdf[tau]>bv){bv=nsdf[tau];best=tau}
+    }else if(best>=0){peaks.push(best);best=-1;bv=-1;while(tau<maxTau&&nsdf[tau]<=0)tau++}
+  }
+  if(best>=0)peaks.push(best);
+  if(!peaks.length)return 0;
+  let hi=0;for(const p of peaks)if(nsdf[p]>hi)hi=nsdf[p];
+  if(hi<0.5)return 0;
+  let p=peaks.find(q=>nsdf[q]>=0.9*hi);
+  if(p<minTau||p>=maxTau)return 0;
+  const a=nsdf[p-1],b=nsdf[p],c=nsdf[p+1],d=a-2*b+c;
+  const shift=d?0.5*(a-c)/d:0;
+  return sr/(p+shift);
+}
+
+function median(a){const s=[...a].sort((x,y)=>x-y);return s[s.length>>1]}
+
+function render(f){
+  const tun=TUNINGS[tIdx][1];
+  const note=$('note'), hint=$('hint');
+  if(!f){
+    if(performance.now()-lastHeard>1200){note.style.opacity=.35;hint.innerHTML='&nbsp;';
+      document.querySelectorAll('.strings button').forEach(b=>b.classList.remove('near','tuned'))}
+    return;
+  }
+  lastHeard=performance.now();note.style.opacity=1;
+  const mf=hzToMidi(f);
+  let target, idx=-1;
+  if(tun){
+    if(lock>=0){idx=lock}
+    else{let bd=1e9;tun.forEach((m,i)=>{const d=Math.abs(mf-m);if(d<bd){bd=d;idx=i}})}
+    target=tun[idx];
+  }else target=Math.round(mf);
+  const cents=(mf-target)*100;
+  smoothCents=smoothCents==null||Math.abs(cents-smoothCents)>30?cents:smoothCents*.7+cents*.3;
+  const c=smoothCents, cc=Math.max(-50,Math.min(50,c));
+  $('needle').style.transform=`rotate(${cc/50*60}deg)`;
+  const ok=Math.abs(c)<=4, near=Math.abs(c)<=15;
+  const col=ok?'var(--ok)':near?'var(--warn)':'var(--bad)';
+  note.style.color=col;$('needle').setAttribute('stroke',ok?'#3ddc84':'#eef2f5');
+  note.innerHTML=`${nm(target)}<sub>${Math.floor(target/12)-1}</sub>`;
+  $('solfa').textContent=SOLFA[((target%12)+12)%12]+(tun?` · ${6-idx}ª corda`:'');
+  hint.style.color=col;
+  hint.textContent=ok?'Afinado ✓':(c<0?'Apertar ↑':'Afrouxar ↓')+`  ${c>0?'+':''}${Math.round(c)} cents`;
+  $('hz').textContent=`${f.toFixed(1)} Hz · alvo ${midiToHz(target).toFixed(1)} Hz`;
+  document.querySelectorAll('.strings button').forEach((b,i)=>{
+    b.classList.toggle('tuned',i===idx&&ok);b.classList.toggle('near',i===idx&&!ok);
+  });
+}
+
+function loop(){
+  if(!running)return;
+  analyser.getFloatTimeDomainData(buf);
+  let f=detect(buf,ctx.sampleRate);
+  if(f){
+    hist.push(f);if(hist.length>5)hist.shift();
+    // drop outliers (octave jumps) using the median
+    const m=median(hist);
+    f=Math.abs(1200*Math.log2(f/m))>60?m:f;
+  }else hist=[];
+  render(f);
+  timer=setTimeout(loop,40);
+}
+
+let wake=null;
+async function start(){
+  try{
+    ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+    await ctx.resume();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    const src=ctx.createMediaStreamSource(stream);
+    analyser=ctx.createAnalyser();analyser.fftSize=4096;
+    const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=50;
+    src.connect(hp).connect(analyser);
+    buf=new Float32Array(analyser.fftSize);
+    running=true;$('start').textContent='Parar';$('start').classList.add('on');
+    $('msg').textContent='Ouvindo… toque uma corda solta.';
+    try{wake=await navigator.wakeLock?.request('screen')}catch{}
+    loop();
+  }catch(e){
+    $('msg').textContent=!window.isSecureContext?'O microfone só funciona com HTTPS (ou localhost).':'Não consegui acessar o microfone. Verifique a permissão do navegador.';
+  }
+}
+function stop(){
+  running=false;clearTimeout(timer);
+  stream?.getTracks().forEach(t=>t.stop());stream=null;
+  try{wake?.release()}catch{}wake=null;
+  $('start').textContent='Ativar microfone';$('start').classList.remove('on');
+  $('msg').textContent='Microfone desligado.';$('level').firstChild.style.width='0';
+}
+$('start').onclick=()=>running?stop():start();
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&running)stop()});
+}
+</script>
+</body>
+</html>
