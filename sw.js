@@ -1,5 +1,5 @@
 // Service worker do Afinador LACJr: funciona offline e busca a versão nova quando há internet.
-const CACHE = 'afinador-v1.3';
+const CACHE = 'afinador-v1.4';
 const ARQUIVOS = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
